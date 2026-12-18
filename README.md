@@ -1,11 +1,8 @@
 # Current idea
 Every item has an elemental EMC, maybe 5 elements and each item can have multiple elements. Kinda like Thaumcraft. This will be an attempt to maybe balance ProjectE a little more, or make it more interesting. No guarantee.
 
-## ProjectE Teams info
-Thanks to:
-# Current Team Members
-Members actively working on ProjectE.
-
+# ProjectE Teams info
+## Thanks to the following for the ProjectE mod:
 SinKillerJ - Head of Alchemical Studies - Main Project & Community Lead:
 
 * Bluesky: https://bsky.app/profile/sinkillerj.bsky.social
