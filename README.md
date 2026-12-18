@@ -2,15 +2,7 @@
 Every item has an elemental EMC, maybe 5 elements and each item can have multiple elements. Kinda like Thaumcraft. This will be an attempt to maybe balance ProjectE a little more, or make it more interesting. No guarantee.
 
 ## ProjectE Teams info
-# Support Development
-![](/patreon.png?raw=true)
-
-We accept donations via Patreon and other methods, visit the team members section to learn more.
-
-# Join the Conversation
-
-Discord: https://discord.gg/fkpxV5Z
-
+Thanks to:
 # Current Team Members
 Members actively working on ProjectE.
 
