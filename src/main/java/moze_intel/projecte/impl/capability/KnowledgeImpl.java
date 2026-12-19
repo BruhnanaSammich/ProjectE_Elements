@@ -9,15 +9,18 @@ import it.unimi.dsi.fastutil.ints.IntList;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import moze_intel.projecte.PECore;
 import moze_intel.projecte.api.ItemInfo;
 import moze_intel.projecte.api.capabilities.IKnowledgeProvider;
 import moze_intel.projecte.api.codec.IPECodecHelper;
+import moze_intel.projecte.api.emc.PEElement;
 import moze_intel.projecte.api.event.PlayerKnowledgeChangeEvent;
 import moze_intel.projecte.api.proxy.IEMCProxy;
 import moze_intel.projecte.emc.EMCMappingHandler;
@@ -212,12 +215,45 @@ public class KnowledgeImpl implements IKnowledgeProvider {
 
 	@Override
 	public BigInteger getEmc() {
-		return attachment().emc;
+		return attachment().getTotalEmc();
 	}
 
 	@Override
 	public void setEmc(BigInteger emc) {
-		attachment().emc = emc;
+		KnowledgeAttachment attachment = attachment();
+		attachment.elementalEmc.clear();
+		if (emc != null && emc.signum() > 0) {
+			attachment.elementalEmc.put(PEElement.EARTH, emc);
+		}
+	}
+
+	@Override
+	public BigInteger getElementalEmc(@NotNull PEElement element) {
+		return attachment().getElementalEmc(element);
+	}
+
+	@Override
+	public void setElementalEmc(@NotNull PEElement element, @NotNull BigInteger emc) {
+		attachment().setElementalEmc(element, emc);
+	}
+
+	@NotNull
+	@Override
+	public Map<PEElement, BigInteger> getElementalEmcMap() {
+		return Collections.unmodifiableMap(attachment().elementalEmc);
+	}
+
+	@Override
+	public void setElementalEmcMap(@NotNull Map<PEElement, BigInteger> elementalEmc) {
+		KnowledgeAttachment attachment = attachment();
+		attachment.elementalEmc.clear();
+		for (Map.Entry<PEElement, BigInteger> entry : elementalEmc.entrySet()) {
+			PEElement key = entry.getKey();
+			BigInteger val = entry.getValue();
+			if (key != null && val != null && val.signum() > 0) {
+				attachment.elementalEmc.put(key, val);
+			}
+		}
 	}
 
 	@Override
@@ -227,7 +263,7 @@ public class KnowledgeImpl implements IKnowledgeProvider {
 
 	@Override
 	public void syncEmc(@NotNull ServerPlayer player) {
-		PacketDistributor.sendToPlayer(player, new KnowledgeSyncEmcPKT(getEmc()));
+		PacketDistributor.sendToPlayer(player, new KnowledgeSyncEmcPKT(getElementalEmcMap()));
 	}
 
 	@Override
@@ -303,40 +339,74 @@ public class KnowledgeImpl implements IKnowledgeProvider {
 		private static final Codec<Set<ItemInfo>> MUTABLE_KNOWLEDGE_CODEC = ItemInfo.CODEC.listOf()
 			.promotePartial(error -> PECore.LOGGER.error("Failed to load stored knowledge: {}", error))
 			.xmap(HashSet::new, List::copyOf);
+		private static final Codec<Map<PEElement, BigInteger>> ELEMENTAL_EMC_CODEC = Codec.unboundedMap(
+				PEElement.CODEC, IPECodecHelper.INSTANCE.nonNegativeBigInt()
+		);
 		public static final Codec<KnowledgeAttachment> CODEC = RecordCodecBuilder.create(instance -> instance.group(
 				MUTABLE_KNOWLEDGE_CODEC.fieldOf("knowledge").forGetter(attachment -> attachment.knowledge),
 				PECodecHelper.MUTABLE_HANDLER_CODEC.fieldOf("input_locks").forGetter(attachment -> attachment.inputLocks),
-				IPECodecHelper.INSTANCE.nonNegativeBigInt().optionalFieldOf("emc", BigInteger.ZERO).forGetter(attachment -> attachment.emc),
+				ELEMENTAL_EMC_CODEC.optionalFieldOf("elemental_emc", Collections.emptyMap()).forGetter(attachment -> attachment.elementalEmc),
 				Codec.BOOL.optionalFieldOf("full_knowledge", false).forGetter(attachment -> attachment.fullKnowledge)
 		).apply(instance, KnowledgeAttachment::new));
 		public static final StreamCodec<RegistryFriendlyByteBuf, KnowledgeAttachment> STREAM_CODEC = StreamCodec.composite(
 				ItemInfo.STREAM_CODEC.apply(ByteBufCodecs.collection(HashSet::new)), attachment -> attachment.knowledge,
 				PEStreamCodecs.handlerStreamCodec(LOCK_SLOTS), attachment -> attachment.inputLocks,
-				PEStreamCodecs.EMC_VALUE, attachment -> attachment.emc,
+				PEStreamCodecs.ELEMENTAL_EMC_MAP, attachment -> attachment.elementalEmc,
 				ByteBufCodecs.BOOL, attachment -> attachment.fullKnowledge,
 				KnowledgeAttachment::new
 		);
 
 		private final ItemStackHandler inputLocks;
 		private final Set<ItemInfo> knowledge;
+		private final EnumMap<PEElement, BigInteger> elementalEmc;
 		private boolean fullKnowledge;
-		private BigInteger emc;
 
 		public KnowledgeAttachment() {
-			this(new HashSet<>(), new ItemStackHandler(LOCK_SLOTS), BigInteger.ZERO, false);
+			this(new HashSet<>(), new ItemStackHandler(LOCK_SLOTS), Collections.emptyMap(), false);
 		}
 
-		private KnowledgeAttachment(Set<ItemInfo> knowledge, ItemStackHandler inputLocks, BigInteger emc, boolean fullKnowledge) {
+		private KnowledgeAttachment(Set<ItemInfo> knowledge, ItemStackHandler inputLocks, Map<PEElement, BigInteger> elementalEmc, boolean fullKnowledge) {
 			this.knowledge = knowledge;
 			this.inputLocks = inputLocks;
-			this.emc = emc;
+			this.elementalEmc = new EnumMap<>(PEElement.class);
+			if (elementalEmc != null) {
+				for (Map.Entry<PEElement, BigInteger> entry : elementalEmc.entrySet()) {
+					PEElement key = entry.getKey();
+					BigInteger val = entry.getValue();
+					if (key != null && val != null && val.signum() > 0) {
+						this.elementalEmc.put(key, val);
+					}
+				}
+			}
 			this.fullKnowledge = fullKnowledge;
+		}
+
+		public BigInteger getElementalEmc(@NotNull PEElement element) {
+			return elementalEmc.getOrDefault(element, BigInteger.ZERO);
+		}
+
+		public void setElementalEmc(@NotNull PEElement element, @NotNull BigInteger value) {
+			if (value.signum() <= 0) {
+				elementalEmc.remove(element);
+			} else {
+				elementalEmc.put(element, value);
+			}
+		}
+
+		public BigInteger getTotalEmc() {
+			BigInteger sum = BigInteger.ZERO;
+			for (BigInteger val : elementalEmc.values()) {
+				if (val != null && val.signum() > 0) {
+					sum = sum.add(val);
+				}
+			}
+			return sum;
 		}
 
 		@Nullable
 		public KnowledgeAttachment copy(IAttachmentHolder holder, HolderLookup.Provider registries) {
 			//Note: ItemInfo and BigInteger are both immutable, so we can just add them directly
-			return new KnowledgeAttachment(new HashSet<>(knowledge), PEAttachmentTypes.copyHandler(inputLocks, ItemStackHandler::new), emc, fullKnowledge);
+			return new KnowledgeAttachment(new HashSet<>(knowledge), PEAttachmentTypes.copyHandler(inputLocks, ItemStackHandler::new), new EnumMap<>(elementalEmc), fullKnowledge);
 		}
 	}
 }

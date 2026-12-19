@@ -2,7 +2,11 @@ package moze_intel.projecte.network;
 
 import io.netty.buffer.ByteBuf;
 import java.math.BigInteger;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.function.IntFunction;
+import moze_intel.projecte.api.emc.PEElement;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -21,6 +25,46 @@ public final class PEStreamCodecs {
 			emc -> emc.isEmpty() ? BigInteger.ZERO : new BigInteger(emc),
 			BigInteger::toString
 	);
+
+	public static final StreamCodec<ByteBuf, Map<PEElement, BigInteger>> ELEMENTAL_EMC_MAP = new StreamCodec<>() {
+		@NotNull
+		@Override
+		public Map<PEElement, BigInteger> decode(@NotNull ByteBuf buf) {
+			int mask = buf.readUnsignedByte();
+			if (mask == 0) {
+				return Collections.emptyMap();
+			}
+			EnumMap<PEElement, BigInteger> map = new EnumMap<>(PEElement.class);
+			for (int i = 0; i < PEElement.COUNT; i++) {
+				if ((mask & (1 << i)) != 0) {
+					BigInteger val = EMC_VALUE.decode(buf);
+					if (val.signum() > 0) {
+						map.put(PEElement.VALUES[i], val);
+					}
+				}
+			}
+			return map;
+		}
+
+		@Override
+		public void encode(@NotNull ByteBuf buf, @NotNull Map<PEElement, BigInteger> map) {
+			int mask = 0;
+			for (int i = 0; i < PEElement.COUNT; i++) {
+				BigInteger val = map.getOrDefault(PEElement.VALUES[i], BigInteger.ZERO);
+				if (val != null && val.signum() > 0) {
+					mask |= (1 << i);
+				}
+			}
+			buf.writeByte(mask);
+			if (mask != 0) {
+				for (int i = 0; i < PEElement.COUNT; i++) {
+					if ((mask & (1 << i)) != 0) {
+						EMC_VALUE.encode(buf, map.get(PEElement.VALUES[i]));
+					}
+				}
+			}
+		}
+	};
 
 	public static final StreamCodec<ByteBuf, InteractionHand> INTERACTION_HAND = ByteBufCodecs.BOOL.map(
 			bool -> bool ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND,

@@ -1,12 +1,18 @@
 package moze_intel.projecte.gameObjs.gui;
 
+import com.mojang.blaze3d.vertex.PoseStack;
 import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 import moze_intel.projecte.PECore;
+import moze_intel.projecte.api.emc.PEElement;
 import moze_intel.projecte.gameObjs.container.TransmutationContainer;
 import moze_intel.projecte.gameObjs.container.inventory.TransmutationInventory;
 import moze_intel.projecte.utils.EMCHelper;
 import moze_intel.projecte.utils.TransmutationEMCFormatter;
 import moze_intel.projecte.utils.text.PELang;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -85,10 +91,25 @@ public class GUITransmutation extends PEContainerScreen<TransmutationContainer> 
 	@Override
 	protected void renderLabels(@NotNull GuiGraphics graphics, int x, int y) {
 		graphics.drawString(font, title, titleLabelX, titleLabelY, 0x404040, false);
-		//Don't render inventory as we don't have space
-		graphics.drawString(font, PELang.EMC_TOOLTIP.translate(""), 6, this.imageHeight - 104, 0x404040, false);
-		Component emc = TransmutationEMCFormatter.formatEMC(inv.getAvailableEmc());
-		graphics.drawString(font, emc, 6, this.imageHeight - 94, 0x404040, false);
+		// Render per-element EMC balances in a compact 2-column grid (bottom-left of transmutation area)
+		PoseStack pose = graphics.pose();
+		pose.pushPose();
+		float scale = 0.62F;
+		pose.scale(scale, scale, 1.0F);
+		for (int i = 0; i < PEElement.COUNT; i++) {
+			PEElement element = PEElement.VALUES[i];
+			BigInteger amount = inv.getAvailableElementalEmc(element);
+			int col = i % 2;
+			int row = i / 2;
+			int drawX = (int) ((5 + col * 42) / scale);
+			int drawY = (int) ((94 + row * 7) / scale);
+			Component line = Component.empty()
+					.append(element.getDisplayName())
+					.append(Component.literal(":").withStyle(ChatFormatting.DARK_GRAY))
+					.append(TransmutationEMCFormatter.formatEMC(amount).copy().withStyle(ChatFormatting.BLACK));
+			graphics.drawString(font, line, drawX, drawY, 0x404040, false);
+		}
+		pose.popPose();
 
 		if (inv.learnFlag > 0) {
 			graphics.drawString(font, PELang.TRANSMUTATION_LEARNED_1.translate(), 98, 30, 0x404040, false);
@@ -157,20 +178,20 @@ public class GUITransmutation extends PEContainerScreen<TransmutationContainer> 
 
 	@Override
 	protected void renderTooltip(@NotNull GuiGraphics graphics, int mouseX, int mouseY) {
-		BigInteger emcAmount = inv.getAvailableEmc();
+		int emcLeft = leftPos + 4;
+		int emcRight = leftPos + 86;
+		int emcTop = topPos + 92;
+		int emcBottom = topPos + 115;
 
-		if (emcAmount.compareTo(MAX_EXACT_TRANSMUTATION_DISPLAY) < 0) {
-			super.renderTooltip(graphics, mouseX, mouseY);
-			return;
-		}
-
-		int emcLeft = leftPos;
-		int emcRight = emcLeft + 82;
-		int emcTop = 95 + topPos;
-		int emcBottom = emcTop + 15;
-
-		if (mouseX > emcLeft && mouseX < emcRight && mouseY > emcTop && mouseY < emcBottom) {
-			setTooltipForNextRenderPass(PELang.EMC_TOOLTIP.translate(EMCHelper.formatEmc(emcAmount)));
+		if (mouseX >= emcLeft && mouseX <= emcRight && mouseY >= emcTop && mouseY <= emcBottom) {
+			List<Component> lines = new ArrayList<>(PEElement.COUNT);
+			for (PEElement element : PEElement.VALUES) {
+				BigInteger amount = inv.getAvailableElementalEmc(element);
+				lines.add(Component.empty()
+						.append(element.getDisplayName())
+						.append(Component.literal(": " + EMCHelper.formatEmc(amount)).withStyle(ChatFormatting.WHITE)));
+			}
+			graphics.renderTooltip(font, lines, Optional.empty(), mouseX, mouseY);
 		} else {
 			super.renderTooltip(graphics, mouseX, mouseY);
 		}

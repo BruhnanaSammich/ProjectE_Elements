@@ -1,6 +1,6 @@
 package moze_intel.projecte.gameObjs.container.slots.transmutation;
 
-import java.math.BigInteger;
+import moze_intel.projecte.api.emc.ElementalValue;
 import moze_intel.projecte.api.proxy.IEMCProxy;
 import moze_intel.projecte.gameObjs.container.inventory.TransmutationInventory;
 import moze_intel.projecte.gameObjs.container.slots.InventoryContainerSlot;
@@ -26,13 +26,14 @@ public class SlotConsume extends InventoryContainerSlot {
 	public void set(@NotNull ItemStack stack) {
 		if (inv.isServer() && !stack.isEmpty()) {
 			inv.handleKnowledge(stack);
-			inv.addEmc(BigInteger.valueOf(IEMCProxy.INSTANCE.getSellValue(stack)).multiply(BigInteger.valueOf(stack.getCount())));
+			ElementalValue sellValue = IEMCProxy.INSTANCE.getElementalSellValue(stack);
+			inv.addElementalEmc(sellValue, stack.getCount());
 			this.setChanged();
 		}
 	}
 
 	@Override
 	public boolean mayPlace(@NotNull ItemStack stack) {
-		return IEMCProxy.INSTANCE.hasValue(stack) || stack.is(PEItems.TOME_OF_KNOWLEDGE);
+		return IEMCProxy.INSTANCE.getElementalValue(stack).hasValue() || stack.is(PEItems.TOME_OF_KNOWLEDGE);
 	}
 }

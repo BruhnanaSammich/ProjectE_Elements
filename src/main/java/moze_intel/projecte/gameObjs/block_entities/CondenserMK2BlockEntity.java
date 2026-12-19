@@ -1,5 +1,6 @@
 package moze_intel.projecte.gameObjs.block_entities;
 
+import moze_intel.projecte.api.emc.ElementalValue;
 import moze_intel.projecte.api.proxy.IEMCProxy;
 import moze_intel.projecte.gameObjs.container.CondenserMK2Container;
 import moze_intel.projecte.gameObjs.container.slots.SlotPredicates;
@@ -53,17 +54,20 @@ public class CondenserMK2BlockEntity extends CondenserBlockEntity {
 
 	@Override
 	protected void condense() {
-		while (this.hasSpace() && this.getStoredEmc() >= requiredEmc) {
+		while (this.hasSpace() && canCondenseElemental()) {
 			pushStack();
-			forceExtractEmc(requiredEmc, EmcAction.EXECUTE);
+			deductRequiredElements();
 		}
 		if (this.hasSpace()) {
 			for (int i = 0, slots = getInput().getSlots(); i < slots; i++) {
 				ItemStack stack = getInput().getStackInSlot(i);
-				if (!stack.isEmpty()) {
-					forceInsertEmc(IEMCProxy.INSTANCE.getSellValue(stack) * stack.getCount(), EmcAction.EXECUTE);
-					getInput().setStackInSlot(i, ItemStack.EMPTY);
-					break;
+				if (!stack.isEmpty() && !isStackEqualToLock(stack)) {
+					ElementalValue sellElements = IEMCProxy.INSTANCE.getElementalSellValue(stack);
+					if (contributesToLock(sellElements)) {
+						addStoredElements(sellElements, stack.getCount());
+						getInput().setStackInSlot(i, ItemStack.EMPTY);
+						break;
+					}
 				}
 			}
 		}

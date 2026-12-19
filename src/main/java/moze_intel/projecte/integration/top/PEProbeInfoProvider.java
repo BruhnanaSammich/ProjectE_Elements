@@ -7,6 +7,7 @@ import mcjty.theoneprobe.api.IProbeInfoProvider;
 import mcjty.theoneprobe.api.ITheOneProbe;
 import mcjty.theoneprobe.api.ProbeMode;
 import moze_intel.projecte.PECore;
+import moze_intel.projecte.api.emc.ElementalValue;
 import moze_intel.projecte.api.proxy.IEMCProxy;
 import moze_intel.projecte.config.ProjectEConfig;
 import moze_intel.projecte.utils.EMCHelper;
@@ -22,9 +23,9 @@ public class PEProbeInfoProvider implements IProbeInfoProvider, Function<ITheOne
 	@Override
 	public void addProbeInfo(ProbeMode mode, IProbeInfo probeInfo, Player player, Level level, BlockState blockState, IProbeHitData data) {
 		if (ProjectEConfig.server.misc.lookingAtDisplay.get()) {
-			long value = IEMCProxy.INSTANCE.getValue(blockState.getBlock());
-			if (value > 0) {
-				probeInfo.mcText(EMCHelper.getEmcTextComponent(value, 1));
+			ElementalValue elementalValue = IEMCProxy.INSTANCE.getElementalValue(blockState.getBlock());
+			if (elementalValue.hasValue()) {
+				probeInfo.mcText(EMCHelper.getElementalTextComponent(elementalValue, 1));
 			}
 		}
 	}

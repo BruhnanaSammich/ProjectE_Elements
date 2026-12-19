@@ -16,6 +16,7 @@ import java.util.UUID;
 import moze_intel.projecte.PECore;
 import moze_intel.projecte.api.ItemInfo;
 import moze_intel.projecte.api.capabilities.IKnowledgeProvider;
+import moze_intel.projecte.api.emc.PEElement;
 import moze_intel.projecte.gameObjs.registries.PEAttachmentTypes;
 import moze_intel.projecte.impl.capability.KnowledgeImpl;
 import moze_intel.projecte.impl.capability.KnowledgeImpl.KnowledgeAttachment;
@@ -141,6 +142,25 @@ public class TransmutationOffline {
 
 			@Override
 			public void setEmc(BigInteger emc) {
+			}
+
+			@Override
+			public BigInteger getElementalEmc(@NotNull PEElement element) {
+				return toCopy.getElementalEmc(element);
+			}
+
+			@Override
+			public void setElementalEmc(@NotNull PEElement element, @NotNull BigInteger emc) {
+			}
+
+			@NotNull
+			@Override
+			public Map<PEElement, BigInteger> getElementalEmcMap() {
+				return toCopy.getElementalEmcMap();
+			}
+
+			@Override
+			public void setElementalEmcMap(@NotNull Map<PEElement, BigInteger> elementalEmc) {
 			}
 
 			@Override

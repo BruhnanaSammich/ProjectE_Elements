@@ -1,6 +1,6 @@
 package moze_intel.projecte.gameObjs.container.slots.transmutation;
 
-import java.math.BigInteger;
+import moze_intel.projecte.api.emc.ElementalValue;
 import moze_intel.projecte.api.proxy.IEMCProxy;
 import moze_intel.projecte.gameObjs.container.inventory.TransmutationInventory;
 import moze_intel.projecte.gameObjs.container.slots.InventoryContainerSlot;
@@ -26,26 +26,17 @@ public class SlotOutput extends InventoryContainerSlot {
 	@NotNull
 	@Override
 	public ItemStack remove(int amount) {
-		if (amount == 0) {
+		if (amount <= 0) {
 			return ItemStack.EMPTY;
 		}
 		ItemStack stack = ItemHelper.size(getItem(), amount);
-		long emcValue = IEMCProxy.INSTANCE.getValue(stack);
-		BigInteger bigEmcValue = BigInteger.valueOf(emcValue);
-		if (amount > 1) {
-			bigEmcValue = bigEmcValue.multiply(BigInteger.valueOf(amount));
-			if (bigEmcValue.compareTo(inv.getAvailableEmc()) > 0) {
-				//Requesting more emc than available
-				//Container expects stacksize=0-Itemstack for 'nothing'
-				return ItemStack.EMPTY;
-			}
-		} else if (emcValue > inv.getAvailableEmcAsLong()) {
-			//Requesting more emc than available
-			//Container expects stacksize=0-Itemstack for 'nothing'
+		ElementalValue elementalValue = IEMCProxy.INSTANCE.getElementalValue(stack);
+		if (!inv.canAfford(elementalValue, amount)) {
+			//Requesting more elemental EMC than available for one or more required elements
 			return ItemStack.EMPTY;
 		}
 		if (inv.isServer()) {
-			inv.removeEmc(bigEmcValue);
+			inv.removeElementalEmc(elementalValue, amount);
 		}
 		return stack;
 	}
@@ -65,6 +56,6 @@ public class SlotOutput extends InventoryContainerSlot {
 
 	@Override
 	public boolean mayPickup(@NotNull Player player) {
-		return !hasItem() || IEMCProxy.INSTANCE.getValue(getItem()) <= inv.getAvailableEmcAsLong();
+		return !hasItem() || inv.canAfford(IEMCProxy.INSTANCE.getElementalValue(getItem()), 1);
 	}
 }

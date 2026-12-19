@@ -50,13 +50,8 @@ public class ToolTipEvent {
 		}
 
 		if (ProjectEConfig.client.emcToolTips.get() && (!ProjectEConfig.client.shiftEmcToolTips.get() || Screen.hasShiftDown())) {
-			long value = IEMCProxy.INSTANCE.getValue(current);
-			if (value > 0) {
-				tooltip.add(EMCHelper.getEmcTextComponent(value, 1));
-				if (current.getCount() > 1) {
-					tooltip.add(EMCHelper.getEmcTextComponent(value, current.getCount()));
-				}
-				ElementalValue elementalValue = IEMCProxy.INSTANCE.getElementalValue(current);
+			ElementalValue elementalValue = IEMCProxy.INSTANCE.getElementalValue(current);
+			if (elementalValue.hasValue()) {
 				EMCHelper.addElementalToolTip(tooltip, elementalValue, current.getCount());
 				Player player = event.getEntity();
 				if (player != null && (!ProjectEConfig.client.shiftLearnedToolTips.get() || Screen.hasShiftDown())) {

@@ -1,9 +1,9 @@
 package moze_intel.projecte.gameObjs.container;
 
-import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import moze_intel.projecte.api.capabilities.PECapabilities;
+import moze_intel.projecte.api.emc.ElementalValue;
 import moze_intel.projecte.api.proxy.IEMCProxy;
 import moze_intel.projecte.gameObjs.container.inventory.TransmutationInventory;
 import moze_intel.projecte.gameObjs.container.slots.transmutation.SlotConsume;
@@ -118,48 +118,20 @@ public class TransmutationContainer extends PEHandContainer {
 		}
 		if (slotIndex >= 11 && slotIndex <= 26) {
 			ItemStack stack = currentSlot.getItem().copy();
-			// Output Slots
-			long itemEmc = IEMCProxy.INSTANCE.getValue(stack);
-			//Double-check the item actually has Emc and something didn't just go terribly wrong
-			if (itemEmc > 0) {
-				//Note: We can just set the size here as newStack is a copy stack used for modifications
+			// Output Slots: require per-element EMC affordability
+			ElementalValue itemElements = IEMCProxy.INSTANCE.getElementalValue(stack);
+			if (itemElements.hasValue()) {
 				stack.setCount(stack.getMaxStackSize());
-				//Check how much we can fit of the stack
 				int itemsRoomFor = stack.getCount() - ItemHelper.simulateFit(player.getInventory().items, stack);
-				if (itemsRoomFor == 1) {
-					long availableEMC = transmutationInventory.getAvailableEmcAsLong();
-					if (itemEmc > availableEMC) {
-						//We need more EMC than we have available, but we were only trying to get a single item.
-						// This means we can't actually produce any of the item
-						return ItemStack.EMPTY;
-					}
-					if (transmutationInventory.isServer()) {
-						transmutationInventory.removeEmc(BigInteger.valueOf(itemEmc));
-					}
-					stack.setCount(1);
-					ItemHandlerHelper.insertItemStacked(player.getCapability(ItemHandler.ENTITY), stack, false);
-				} else if (itemsRoomFor > 1) {
-					BigInteger availableEMC = transmutationInventory.getAvailableEmc();
-					BigInteger emc = BigInteger.valueOf(itemEmc);
-					BigInteger totalEmc = emc.multiply(BigInteger.valueOf(itemsRoomFor));
-					if (totalEmc.compareTo(availableEMC) > 0) {
-						//We need more EMC than we have available, so we have to calculate how much we actually can produce
-						//Note: We first multiply then compare, as the larger the numbers are the less efficient division becomes
-						BigInteger numOperations = availableEMC.divide(emc);
-						//Note: As we already compared to a multiplication of an int times the number we divided by, so it should fit into an int
-						itemsRoomFor = numOperations.intValue();
-						totalEmc = emc.multiply(numOperations);
-						if (itemsRoomFor <= 0) {
-							return ItemStack.EMPTY;
-						}
-					}
-					if (transmutationInventory.isServer()) {
-						transmutationInventory.removeEmc(totalEmc);
-					}
-					//Set the stack size to what we found the max value is we have room for (capped at the stack's own max size)
-					stack.setCount(itemsRoomFor);
-					ItemHandlerHelper.insertItemStacked(player.getCapability(ItemHandler.ENTITY), stack, false);
+				itemsRoomFor = transmutationInventory.getMaxAffordableCount(itemElements, itemsRoomFor);
+				if (itemsRoomFor <= 0) {
+					return ItemStack.EMPTY;
 				}
+				if (transmutationInventory.isServer()) {
+					transmutationInventory.removeElementalEmc(itemElements, itemsRoomFor);
+				}
+				stack.setCount(itemsRoomFor);
+				ItemHandlerHelper.insertItemStacked(player.getCapability(ItemHandler.ENTITY), stack, false);
 			}
 		} else if (slotIndex > 26) {
 			ItemStack slotStack = currentSlot.getItem();
@@ -176,13 +148,12 @@ public class TransmutationContainer extends PEHandContainer {
 					return transferSuccess(currentSlot, player, slotStack, stackToInsert);
 				}
 			}
-			//Else if we failed to do that also, transfer to the learn slot if the item has EMC
-			long emc = IEMCProxy.INSTANCE.getSellValue(stackToInsert);
-			if (emc > 0 || stackToInsert.getItem() instanceof Tome) {
+			//Else if we failed to do that also, transfer to the learn slot if the item has elemental EMC
+			ElementalValue sellElements = IEMCProxy.INSTANCE.getElementalSellValue(stackToInsert);
+			if (sellElements.hasValue() || stackToInsert.getItem() instanceof Tome) {
 				if (transmutationInventory.isServer()) {
-					BigInteger emcBigInt = BigInteger.valueOf(emc);
 					transmutationInventory.handleKnowledge(stackToInsert);
-					transmutationInventory.addEmc(emcBigInt.multiply(BigInteger.valueOf(stackToInsert.getCount())));
+					transmutationInventory.addElementalEmc(sellElements, stackToInsert.getCount());
 				}
 				currentSlot.set(ItemStack.EMPTY);
 			}

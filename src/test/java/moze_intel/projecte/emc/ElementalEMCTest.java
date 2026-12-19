@@ -5,11 +5,15 @@ import com.mojang.serialization.JsonOps;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
+import java.math.BigInteger;
 import java.util.List;
 import java.util.Map;
 import moze_intel.projecte.api.ItemInfo;
+import moze_intel.projecte.api.capabilities.IKnowledgeProvider;
 import moze_intel.projecte.api.emc.ElementalValue;
 import moze_intel.projecte.api.emc.PEElement;
+import moze_intel.projecte.impl.capability.KnowledgeImpl;
+import moze_intel.projecte.impl.capability.KnowledgeImpl.KnowledgeAttachment;
 import moze_intel.projecte.api.mapper.arithmetic.IValueArithmetic;
 import moze_intel.projecte.api.mapper.collector.IExtendedMappingCollector;
 import moze_intel.projecte.emc.arithmetic.HiddenBigFractionArithmetic;
@@ -148,5 +152,34 @@ class ElementalEMCTest {
 		ElementalValue brewingStandElements = elementalValues.get("brewing_stand");
 		Assertions.assertEquals(ElementalValue.of(PEElement.DEATH, 768, PEElement.EARTH, 3, PEElement.FIRE, 768), brewingStandElements);
 		Assertions.assertEquals(1539L, brewingStandElements.getTotal());
+	}
+
+	@Test
+	@DisplayName("Test per-element EMC storage prevents transmuting across different element categories (e.g. Dirt -> Seeds)")
+	void testElementalTransmutationSeparation(MinecraftServer server) {
+		IKnowledgeProvider provider = KnowledgeImpl.wrapAttachment(new KnowledgeAttachment());
+
+		// Dirt = 1 EARTH, Wheat Seeds = 16 LIFE
+		ElementalValue dirtValue = ElementalDefaults.getFallbackElementalValue(ItemInfo.fromItem(Items.DIRT), 1);
+		ElementalValue seedsValue = ElementalDefaults.getFallbackElementalValue(ItemInfo.fromItem(Items.WHEAT_SEEDS), 16);
+		Assertions.assertEquals(ElementalValue.of(PEElement.EARTH, 1), dirtValue);
+		Assertions.assertEquals(ElementalValue.of(PEElement.LIFE, 16), seedsValue);
+
+		// Deposit 16 Dirt -> player has 16 EARTH and 0 LIFE
+		provider.setElementalEmc(PEElement.EARTH, BigInteger.valueOf(16));
+		Assertions.assertEquals(BigInteger.valueOf(16), provider.getElementalEmc(PEElement.EARTH));
+		Assertions.assertEquals(BigInteger.ZERO, provider.getElementalEmc(PEElement.LIFE));
+
+		ElementalValue availableAfterDirt = ElementalValue.of(
+				provider.getElementalEmc(PEElement.LIFE).longValue(),
+				provider.getElementalEmc(PEElement.DEATH).longValue(),
+				provider.getElementalEmc(PEElement.EARTH).longValue(),
+				provider.getElementalEmc(PEElement.FIRE).longValue(),
+				provider.getElementalEmc(PEElement.MAGIC).longValue()
+		);
+
+		// Can afford up to 16 Dirt (EARTH), but CANNOT afford Wheat Seeds (requires 16 LIFE)
+		Assertions.assertTrue(availableAfterDirt.canAfford(dirtValue.multiply(16)));
+		Assertions.assertFalse(availableAfterDirt.canAfford(seedsValue));
 	}
 }

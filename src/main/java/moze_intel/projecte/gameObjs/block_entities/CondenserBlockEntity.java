@@ -2,6 +2,8 @@ package moze_intel.projecte.gameObjs.block_entities;
 
 import com.mojang.serialization.DataResult;
 import moze_intel.projecte.api.ItemInfo;
+import moze_intel.projecte.api.emc.ElementalValue;
+import moze_intel.projecte.api.emc.PEElement;
 import moze_intel.projecte.api.event.PlayerAttemptCondenserSetEvent;
 import moze_intel.projecte.api.proxy.IEMCProxy;
 import moze_intel.projecte.emc.EMCMappingHandler;
@@ -43,6 +45,8 @@ public class CondenserBlockEntity extends EmcChestBlockEntity {
 	private boolean isAcceptingEmc;
 	public long displayEmc;
 	public long requiredEmc;
+	protected ElementalValue requiredElements = ElementalValue.ZERO;
+	protected final long[] storedElements = new long[PEElement.COUNT];
 	//Start at one less than actual just to ensure we run initially after loading
 	private int loadIndex = EMCMappingHandler.getLoadIndex() - 1;
 	private final IItemHandler automationInventory;
@@ -112,11 +116,71 @@ public class CondenserBlockEntity extends EmcChestBlockEntity {
 
 	public static void tickServer(Level level, BlockPos pos, BlockState state, CondenserBlockEntity condenser) {
 		condenser.checkLockAndUpdate(false);
-		condenser.displayEmc = condenser.getStoredEmc();
 		if (condenser.getLockInfo() != null) {
 			condenser.condense();
 		}
+		condenser.displayEmc = condenser.getElementalProgress();
 		condenser.updateComparators(level, pos);
+	}
+
+	protected long getElementalProgress() {
+		if (requiredElements.isEmpty()) {
+			return 0L;
+		}
+		long progress = 0L;
+		for (PEElement element : PEElement.VALUES) {
+			long req = requiredElements.getValue(element);
+			if (req > 0L) {
+				progress += Math.min(storedElements[element.ordinal()], req);
+			}
+		}
+		return progress;
+	}
+
+	protected boolean canCondenseElemental() {
+		if (requiredElements.isEmpty()) {
+			return false;
+		}
+		for (PEElement element : PEElement.VALUES) {
+			if (storedElements[element.ordinal()] < requiredElements.getValue(element)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	protected boolean contributesToLock(ElementalValue sellElements) {
+		if (sellElements.isEmpty() || requiredElements.isEmpty()) {
+			return false;
+		}
+		for (PEElement element : PEElement.VALUES) {
+			if (sellElements.getValue(element) > 0L && requiredElements.getValue(element) > 0L) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	protected void addStoredElements(ElementalValue sellElements, int count) {
+		if (sellElements.isEmpty() || count <= 0) {
+			return;
+		}
+		for (PEElement element : PEElement.VALUES) {
+			long v = sellElements.getValue(element);
+			if (v > 0L) {
+				int idx = element.ordinal();
+				long add = v * count;
+				long next = storedElements[idx] + add;
+				storedElements[idx] = next < 0L ? Long.MAX_VALUE : next;
+			}
+		}
+	}
+
+	protected void deductRequiredElements() {
+		for (PEElement element : PEElement.VALUES) {
+			int idx = element.ordinal();
+			storedElements[idx] = Math.max(0L, storedElements[idx] - requiredElements.getValue(element));
+		}
 	}
 
 	private void checkLockAndUpdate(boolean force) {
@@ -126,12 +190,11 @@ public class CondenserBlockEntity extends EmcChestBlockEntity {
 		}
 		loadIndex = EMCMappingHandler.getLoadIndex();
 		if (lockInfo != null) {
-			long lockEmc = IEMCProxy.INSTANCE.getValue(lockInfo);
-			if (lockEmc > 0) {
-				if (requiredEmc != lockEmc) {
-					requiredEmc = lockEmc;
-					this.isAcceptingEmc = true;
-				}
+			ElementalValue lockElements = IEMCProxy.INSTANCE.getElementalValue(lockInfo);
+			if (lockElements.hasValue()) {
+				requiredElements = lockElements;
+				requiredEmc = lockElements.getTotal();
+				this.isAcceptingEmc = false;
 				return;
 			}
 			//Don't reset the lockInfo just because it has no EMC, as if a reload makes it have EMC again
@@ -139,6 +202,7 @@ public class CondenserBlockEntity extends EmcChestBlockEntity {
 		}
 		displayEmc = 0;
 		requiredEmc = 0;
+		requiredElements = ElementalValue.ZERO;
 		this.isAcceptingEmc = false;
 	}
 
@@ -146,13 +210,16 @@ public class CondenserBlockEntity extends EmcChestBlockEntity {
 		for (int i = 0, slots = inputInventory.getSlots(); i < slots; i++) {
 			ItemStack stack = inputInventory.getStackInSlot(i);
 			if (!stack.isEmpty() && !isStackEqualToLock(stack)) {
-				inputInventory.extractItem(i, 1, false);
-				forceInsertEmc(IEMCProxy.INSTANCE.getSellValue(stack), EmcAction.EXECUTE);
-				break;
+				ElementalValue sellElements = IEMCProxy.INSTANCE.getElementalSellValue(stack);
+				if (contributesToLock(sellElements)) {
+					inputInventory.extractItem(i, 1, false);
+					addStoredElements(sellElements, 1);
+					break;
+				}
 			}
 		}
-		if (this.getStoredEmc() >= requiredEmc && this.hasSpace()) {
-			forceExtractEmc(requiredEmc, EmcAction.EXECUTE);
+		if (canCondenseElemental() && this.hasSpace()) {
+			deductRequiredElements();
 			pushStack();
 		}
 	}
@@ -227,6 +294,12 @@ public class CondenserBlockEntity extends EmcChestBlockEntity {
 	public void loadAdditional(@NotNull CompoundTag tag, @NotNull HolderLookup.Provider registries) {
 		super.loadAdditional(tag, registries);
 		inputInventory.deserializeNBT(registries, tag.getCompound("input"));
+		if (tag.contains("stored_elements", Tag.TAG_COMPOUND)) {
+			CompoundTag elemTag = tag.getCompound("stored_elements");
+			for (PEElement element : PEElement.VALUES) {
+				storedElements[element.ordinal()] = Math.max(0L, elemTag.getLong(element.getSerializedName()));
+			}
+		}
 		if (tag.contains("lock")) {
 			lockInfo = ItemInfo.CODEC.parse(registries.createSerializationContext(NbtOps.INSTANCE), tag.get("lock")).result().orElse(null);
 		} else {
@@ -238,6 +311,14 @@ public class CondenserBlockEntity extends EmcChestBlockEntity {
 	protected void saveAdditional(@NotNull CompoundTag tag, @NotNull HolderLookup.Provider registries) {
 		super.saveAdditional(tag, registries);
 		tag.put("input", inputInventory.serializeNBT(registries));
+		CompoundTag elemTag = new CompoundTag();
+		for (PEElement element : PEElement.VALUES) {
+			long v = storedElements[element.ordinal()];
+			if (v > 0L) {
+				elemTag.putLong(element.getSerializedName(), v);
+			}
+		}
+		tag.put("stored_elements", elemTag);
 		if (lockInfo != null) {
 			DataResult<Tag> result = ItemInfo.CODEC.encodeStart(registries.createSerializationContext(NbtOps.INSTANCE), lockInfo);
 			if (result.isSuccess()) {

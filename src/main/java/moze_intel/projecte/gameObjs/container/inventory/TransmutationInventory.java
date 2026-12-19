@@ -14,6 +14,8 @@ import moze_intel.projecte.api.capabilities.IKnowledgeProvider.TargetUpdateType;
 import moze_intel.projecte.api.capabilities.PECapabilities;
 import moze_intel.projecte.api.capabilities.block_entity.IEmcStorage.EmcAction;
 import moze_intel.projecte.api.capabilities.item.IItemEmcHolder;
+import moze_intel.projecte.api.emc.ElementalValue;
+import moze_intel.projecte.api.emc.PEElement;
 import moze_intel.projecte.api.event.PlayerAttemptLearnEvent;
 import moze_intel.projecte.api.proxy.IEMCProxy;
 import moze_intel.projecte.gameObjs.PETags;
@@ -29,6 +31,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.items.IItemHandlerModifiable;
 import net.neoforged.neoforge.items.ItemStackHandler;
 import net.neoforged.neoforge.items.wrapper.CombinedInvWrapper;
+import org.jetbrains.annotations.NotNull;
 
 public class TransmutationInventory extends CombinedInvWrapper {
 
@@ -48,7 +51,7 @@ public class TransmutationInventory extends CombinedInvWrapper {
 	public ISearchQuery filter = ISearchQuery.INVALID;
 	private int searchPage = 0;
 	private boolean hasNextPage;
-	private long lastAvailableEmc;
+	private ElementalValue lastAvailableElements = ElementalValue.ZERO;
 
 	public TransmutationInventory(Player player) {
 		super((IItemHandlerModifiable) Objects.requireNonNull(player.getCapability(PECapabilities.KNOWLEDGE_CAPABILITY)).getInputAndLocks(),
@@ -105,44 +108,14 @@ public class TransmutationInventory extends CombinedInvWrapper {
 		if (isServer()) {
 			return;
 		}
-		long learnedItemEmc = IEMCProxy.INSTANCE.getValue(learnedItem);
-		if (learnedItemEmc == 0 || learnedItem.getItem().is(PEItems.TOME_OF_KNOWLEDGE.getKey())) {
-			//The learned item has no EMC. As the most likely case that would happen is if it was a tome of knowledge
-			// we want to just update the client targets to be safe
-			// Note: We also reset the search page, as while the page we are on should still exist, it is likely now meaningless
+		ElementalValue learnedElements = IEMCProxy.INSTANCE.getElementalValue(learnedItem);
+		if (learnedElements.isEmpty() || learnedItem.getItem().is(PEItems.TOME_OF_KNOWLEDGE.getKey())) {
 			resetSearchPage();
 			updateClientTargets(false);
 		} else if (doesItemMatchFilter(learnedItem)) {
-			//Ensure the item matches the filter we currently are displaying, as if it doesn't then we don't have to update the display
-			boolean learnedFuel = learnedItem.getItem().is(PETags.Items.COLLECTOR_FUEL);
-			//Check if our newly learned item is on a later page than the one we currently are on. We don't have to update it,
-			// but we do update the fact that we have a next page, in case we previously were on the last page
-			if (learnedFuel) {
-				long lastFuelEmc = IEMCProxy.INSTANCE.getValue(outputs.getStackInSlot(outputs.getSlots() - 1));
-				if (learnedItemEmc < lastFuelEmc) {
-					hasNextPage = true;
-					return;
-				}
-			} else if (learnedItemEmc < IEMCProxy.INSTANCE.getValue(outputs.getStackInSlot(MAX_MATTER_DISPLAY - 1))) {
-				hasNextPage = true;
-				return;
-			}
-			final long availableEmc = getAvailableEmcAsLong();
-			//Ensure the learned item is in the emc range that we are even trying to display. If it requires more emc than we have available,
-			// we can't possibly have it end up in the targets after an update
-			if (learnedItemEmc <= availableEmc) {
-				ItemStack lockStack = inputLocks.getStackInSlot(LOCK_INDEX);
-				if (!lockStack.isEmpty()) {
-					ItemInfo lockInfo = IEMCProxy.INSTANCE.getPersistentInfo(ItemInfo.fromStack(lockStack));
-					long lockEmc = IEMCProxy.INSTANCE.getValue(lockInfo);
-					if (lockEmc != 0 && lockEmc < availableEmc && learnedItemEmc > lockEmc) {
-						//If we have a lock stack, and that lock stack limits the emc to an even lower level than the available emc,
-						// and the learned item has an emc value that is above the emc value that the lock is limiting it to:
-						// it doesn't get displayed because of the lock, so we can skip updating the displayed items
-						return;
-					}
-				}
-				updateClientTargets(availableEmc);
+			ElementalValue available = getAvailableElementalValueClamped();
+			if (available.canAfford(learnedElements)) {
+				updateClientTargets(available);
 			}
 		}
 	}
@@ -177,95 +150,12 @@ public class TransmutationInventory extends CombinedInvWrapper {
 		if (isServer()) {
 			return;
 		}
-		long unlearnedItemEmc = IEMCProxy.INSTANCE.getValue(unlearnedItem);
-		if (unlearnedItemEmc == 0 || unlearnedItem.getItem().is(PEItems.TOME_OF_KNOWLEDGE.getKey())) {
-			//The removed item has no EMC. As the most likely case that would happen is if it was a tome of knowledge
-			// we want to just update the client targets to be safe
-			// Note: We also reset the search page so that we don't accidentally end up on a page that no longer exists
+		ElementalValue unlearnedElements = IEMCProxy.INSTANCE.getElementalValue(unlearnedItem);
+		if (unlearnedElements.isEmpty() || unlearnedItem.getItem().is(PEItems.TOME_OF_KNOWLEDGE.getKey())) {
 			resetSearchPage();
 			updateClientTargets(false);
 		} else if (doesItemMatchFilter(unlearnedItem)) {
-			//Ensure the item matches the filter we currently are displaying, as if it doesn't then we don't have to update the display
-			if (unlearnedItem.getItem().is(PETags.Items.COLLECTOR_FUEL)) {
-				maybeUpdateClientTargets(unlearnedItem, unlearnedItemEmc, FUEL_START, outputs.getSlots());
-			} else {
-				maybeUpdateClientTargets(unlearnedItem, unlearnedItemEmc, 0, MAX_MATTER_DISPLAY);
-			}
-		}
-	}
-
-	/**
-	 * @apiNote Call on client only
-	 */
-	private void maybeUpdateClientTargets(ItemInfo unlearnedItem, long unlearnedItemEmc, int slot, int slots) {
-		final long availableEmc = getAvailableEmcAsLong();
-		if (unlearnedItemEmc <= availableEmc) {
-			//Validate that the item has a chance of being displayed. If it costs more than the emc we have available, there is no chance it is being displayed
-			int firstNonLockSlot = slot;
-			ItemStack lockStack = inputLocks.getStackInSlot(LOCK_INDEX);
-			long lockEmc = 0;
-			if (!lockStack.isEmpty()) {
-				ItemInfo lockInfo = IEMCProxy.INSTANCE.getPersistentInfo(ItemInfo.fromStack(lockStack));
-				lockEmc = IEMCProxy.INSTANCE.getValue(lockInfo);
-				if (lockEmc > availableEmc) {//We don't have enough emc to display the lock stack, so it isn't in the gui
-					lockStack = ItemStack.EMPTY;
-				} else {
-					firstNonLockSlot++;
-				}
-			}
-			for (; slot < slots; slot++) {
-				ItemStack stack = outputs.getStackInSlot(slot);
-				if (stack.isEmpty()) {//We know later slots will also be empty
-					break;
-				} else if (stack.is(unlearnedItem.getItem()) && stack.getComponentsPatch().equals(unlearnedItem.getComponentsPatch())) {
-					//If the item was in our list of displayed stacks, then we definitely need to update the targets
-					if (hasPreviousPage()) {
-						if (!lockStack.isEmpty() && slot == firstNonLockSlot - 1) {
-							//We are removing the lock, just reset the search page
-							resetSearchPage();
-						} else if (slot == firstNonLockSlot && slot + 1 < slots) {
-							//We are removing the item in the first slot index that isn't the lock
-							ItemStack next = outputs.getStackInSlot(slot + 1);
-							if (next.isEmpty()) {
-								// if the next slot is empty, that means there are no more of this type, and we should go to the previous page
-								searchPage--;
-							}
-						}
-					}
-					updateClientTargets(availableEmc);
-					return;
-				}
-			}
-			if (lockStack.isEmpty()) {
-				//Just use the max emc value that we have being displayed
-				long maxDisplayedEmc = getMaxDisplayedEmc();
-				if (unlearnedItemEmc >= maxDisplayedEmc) {//If the removed item was potentially on an earlier page, update the targets
-					if (hasPreviousPage()) {
-						//Subtract one from the current slot as we break out after doing a slot++
-						// and this will let us know the last slot that had an item in it
-						if (slot - 1 == firstNonLockSlot) {
-							//If it was the first slot that didn't have a lock in it (our initial slot), we need to lower our search page,
-							// as this one will no longer have anything on it
-							searchPage--;
-						}
-					}
-					updateClientTargets(availableEmc);
-				}
-			} else if (lockEmc > 0 && unlearnedItemEmc == lockEmc) {
-				//If the item was potentially on an earlier page, we need to update our targets
-				// We only need to check exact equals rather than <=, as if the value was smaller than the lock
-				// and not on our current page, then it would be on a later page
-				if (hasPreviousPage()) {
-					//Subtract one from the current slot as we break out after doing a slot++
-					// and this will let us know the last slot that had an item in it
-					if (slot - 1 == firstNonLockSlot) {
-						//If it was the first slot that didn't have a lock in it, we need to lower our search page,
-						// as this one will no longer have anything on it
-						searchPage--;
-					}
-				}
-				updateClientTargets(availableEmc);
-			}
+			updateClientTargets(false);
 		}
 	}
 
@@ -273,31 +163,33 @@ public class TransmutationInventory extends CombinedInvWrapper {
 	 * @apiNote Call on client only
 	 */
 	public void checkForUpdates() {
-		long availableEmc = getAvailableEmcAsLong();
-		if (getMaxDisplayedEmc() > availableEmc) {
-			//Available EMC is lower than what we are displaying, we need to update the targets
-			updateClientTargets(availableEmc);
+		ElementalValue available = getAvailableElementalValueClamped();
+		if (!areDisplayedTargetsAffordable(available)) {
+			updateClientTargets(available);
 		}
 	}
 
 	/**
 	 * @apiNote Call on client only
 	 */
-	private long getMaxDisplayedEmc() {
-		long matterEmc = IEMCProxy.INSTANCE.getValue(outputs.getStackInSlot(0));
-		long fuelEmc = IEMCProxy.INSTANCE.getValue(outputs.getStackInSlot(FUEL_START));
-		return Math.max(matterEmc, fuelEmc);
+	private boolean areDisplayedTargetsAffordable(ElementalValue available) {
+		for (int i = 0, slots = outputs.getSlots(); i < slots; i++) {
+			ItemStack stack = outputs.getStackInSlot(i);
+			if (!stack.isEmpty()) {
+				ElementalValue req = IEMCProxy.INSTANCE.getElementalValue(stack);
+				if (!available.canAfford(req)) {
+					return false;
+				}
+			}
+		}
+		return true;
 	}
 
 	public void updateClientTargets(boolean checkForEmcChange) {
 		if (isClient()) {
-			long availableEmc = getAvailableEmcAsLong();
-			if (!checkForEmcChange) {
-				updateClientTargets(availableEmc);
-			} else if (lastAvailableEmc != availableEmc) {
-				//If the amount of emc we have available has changed, we want to recheck to see if any of the targets have shifted
-				//TODO: Can we do any other checks for emc value changes to further optimize if we are updating the targets?
-				updateClientTargets(availableEmc);
+			ElementalValue available = getAvailableElementalValueClamped();
+			if (!checkForEmcChange || !lastAvailableElements.equals(available)) {
+				updateClientTargets(available);
 			}
 		}
 	}
@@ -305,58 +197,49 @@ public class TransmutationInventory extends CombinedInvWrapper {
 	/**
 	 * @apiNote Call on client only
 	 */
-	private void updateClientTargets(long availableEMC) {
-		lastAvailableEmc = availableEMC;
+	private void updateClientTargets(ElementalValue availableElements) {
+		lastAvailableElements = availableElements;
 		for (int i = 0, slots = outputs.getSlots(); i < slots; i++) {
 			outputs.setStackInSlot(i, ItemStack.EMPTY);
 		}
-		record EmcData(ItemInfo info, long emc) {
+		record EmcData(ItemInfo info, ElementalValue elements) {
 		}
 		Predicate<EmcData> filterPredicate;
 		ItemStack lockStack = inputLocks.getStackInSlot(LOCK_INDEX);
 		int matterCounter = 0;
 		int fuelCounter = 0;
 		if (lockStack.isEmpty()) {
-			filterPredicate = data -> data.emc() > 0 && data.emc() <= availableEMC;
+			filterPredicate = data -> data.elements().hasValue() && availableElements.canAfford(data.elements());
 		} else {
 			ItemInfo lockInfo = IEMCProxy.INSTANCE.getPersistentInfo(ItemInfo.fromStack(lockStack));
-			//Note: We look up using only the persistent information here, instead of all the data as
-			// we cannot replicate the extra data anyway since it cannot be learned. So we need to make
-			// sure that we only go off of the data that can be matched
-			long reqEmc = IEMCProxy.INSTANCE.getValue(lockInfo);
-			if (availableEMC < reqEmc || reqEmc == 0) {
-				//If we have less emc available than the item we are filtering by (or somehow our lock has no emc), just do the normal filtering as if we didn't have a lock
-				filterPredicate = data -> data.emc() > 0 && data.emc() <= availableEMC;
+			ElementalValue reqElements = IEMCProxy.INSTANCE.getElementalValue(lockInfo);
+			if (reqElements.isEmpty()) {
+				filterPredicate = data -> data.elements().hasValue() && availableElements.canAfford(data.elements());
+			} else if (!availableElements.canAfford(reqElements)) {
+				// Filter to items the player can afford that also fit within the lock item's elemental profile
+				filterPredicate = data -> data.elements().hasValue() && availableElements.canAfford(data.elements()) && reqElements.canAfford(data.elements());
 			} else if (provider.hasKnowledge(lockInfo)) {
-				//Note: We can just check the tag, as we know it has an emc value
 				if (lockInfo.getItem().is(PETags.Items.COLLECTOR_FUEL)) {
 					outputs.setStackInSlot(FUEL_START + fuelCounter++, lockInfo.createStack());
 				} else {
 					outputs.setStackInSlot(matterCounter++, lockInfo.createStack());
 				}
-				//Otherwise, we need to filter based on the lower value emc target the user is filtering by,
-				// and exclude the lock item itself as we have already manually included that ourselves at the start
 				filterPredicate = data -> {
-					long emc = data.emc();
-					if (emc > 0) {
-						if (emc < reqEmc) {
-							return true;
-						} else if (emc == reqEmc) {
-							return !data.info().equals(lockInfo);
-						}
+					ElementalValue elem = data.elements();
+					if (elem.hasValue() && availableElements.canAfford(elem) && reqElements.canAfford(elem)) {
+						return !data.info().equals(lockInfo);
 					}
 					return false;
 				};
 			} else {
-				//Otherwise, we need to filter based on the lower value emc target the user is filtering by
-				filterPredicate = data -> data.emc() > 0 && data.emc() <= reqEmc;
+				filterPredicate = data -> data.elements().hasValue() && availableElements.canAfford(data.elements()) && reqElements.canAfford(data.elements());
 			}
 		}
 
 		List<ItemInfo> knowledge = provider.getKnowledge().stream()
-				.map(info -> new EmcData(info, IEMCProxy.INSTANCE.getValue(info)))
+				.map(info -> new EmcData(info, IEMCProxy.INSTANCE.getElementalValue(info)))
 				.filter(filterPredicate)
-				.sorted(Comparator.comparingLong(EmcData::emc).reversed())
+				.sorted(Comparator.comparing(EmcData::elements).reversed())
 				.map(EmcData::info)
 				.toList();
 
@@ -412,11 +295,133 @@ public class TransmutationInventory extends CombinedInvWrapper {
 	 * @apiNote Call on server only
 	 */
 	public void writeIntoOutputSlot(int slot, ItemStack item) {
-		long emcValue = IEMCProxy.INSTANCE.getValue(item);
-		if (emcValue > 0 && emcValue <= getAvailableEmcAsLong() && provider.hasKnowledge(item)) {
+		ElementalValue elementalValue = IEMCProxy.INSTANCE.getElementalValue(item);
+		if (elementalValue.hasValue() && canAfford(elementalValue, 1) && provider.hasKnowledge(item)) {
 			outputs.setStackInSlot(slot, item);
 		} else {
 			outputs.setStackInSlot(slot, ItemStack.EMPTY);
+		}
+	}
+
+	/**
+	 * @return Stored EMC for the given {@link PEElement} in the player's knowledge provider.
+	 */
+	public BigInteger getAvailableElementalEmc(@NotNull PEElement element) {
+		return provider.getElementalEmc(element);
+	}
+
+	/**
+	 * @return Stored EMC for the given {@link PEElement} clamped to {@link Long#MAX_VALUE}.
+	 */
+	public long getAvailableElementalEmcAsLong(@NotNull PEElement element) {
+		return MathUtils.clampToLong(getAvailableElementalEmc(element));
+	}
+
+	/**
+	 * @return An {@link ElementalValue} representing the player's available per-element EMC clamped to {@link Long#MAX_VALUE}.
+	 */
+	@NotNull
+	public ElementalValue getAvailableElementalValueClamped() {
+		long[] values = new long[PEElement.COUNT];
+		for (PEElement element : PEElement.VALUES) {
+			values[element.ordinal()] = getAvailableElementalEmcAsLong(element);
+		}
+		return ElementalValue.fromArray(values);
+	}
+
+	/**
+	 * Checks whether the player has enough of every required element to craft {@code count} of an item with {@code required} elemental cost.
+	 */
+	public boolean canAfford(@NotNull ElementalValue required, int count) {
+		if (required.isEmpty() || count <= 0) {
+			return false;
+		}
+		if (count == 1) {
+			return getAvailableElementalValueClamped().canAfford(required);
+		}
+		BigInteger factor = BigInteger.valueOf(count);
+		for (PEElement element : PEElement.VALUES) {
+			long req = required.getValue(element);
+			if (req > 0L) {
+				if (BigInteger.valueOf(req).multiply(factor).compareTo(getAvailableElementalEmc(element)) > 0) {
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Returns the maximum number of items (up to {@code maxCount}) the player can afford given {@code required} elemental cost per item.
+	 */
+	public int getMaxAffordableCount(@NotNull ElementalValue required, int maxCount) {
+		if (required.isEmpty() || maxCount <= 0) {
+			return 0;
+		}
+		int affordable = maxCount;
+		for (PEElement element : PEElement.VALUES) {
+			long req = required.getValue(element);
+			if (req > 0L) {
+				BigInteger avail = getAvailableElementalEmc(element);
+				BigInteger maxForElem = avail.divide(BigInteger.valueOf(req));
+				if (maxForElem.compareTo(BigInteger.valueOf(affordable)) < 0) {
+					affordable = maxForElem.intValue();
+					if (affordable <= 0) {
+						return 0;
+					}
+				}
+			}
+		}
+		return affordable;
+	}
+
+	/**
+	 * @apiNote Call on server only
+	 */
+	public void addElementalEmc(@NotNull ElementalValue value, int count) {
+		if (value.isEmpty() || count <= 0) {
+			return;
+		}
+		BigInteger factor = BigInteger.valueOf(count);
+		boolean changed = false;
+		for (PEElement element : PEElement.VALUES) {
+			long v = value.getValue(element);
+			if (v > 0L) {
+				BigInteger addAmount = BigInteger.valueOf(v).multiply(factor);
+				provider.setElementalEmc(element, provider.getElementalEmc(element).add(addAmount));
+				changed = true;
+			}
+		}
+		if (changed) {
+			provider.syncEmc((ServerPlayer) player);
+			PlayerHelper.updateScore((ServerPlayer) player, PlayerHelper.SCOREBOARD_EMC, provider.getEmc());
+		}
+	}
+
+	/**
+	 * @apiNote Call on server only
+	 */
+	public void removeElementalEmc(@NotNull ElementalValue value, int count) {
+		if (value.isEmpty() || count <= 0) {
+			return;
+		}
+		BigInteger factor = BigInteger.valueOf(count);
+		boolean changed = false;
+		for (PEElement element : PEElement.VALUES) {
+			long v = value.getValue(element);
+			if (v > 0L) {
+				BigInteger subAmount = BigInteger.valueOf(v).multiply(factor);
+				BigInteger updated = provider.getElementalEmc(element).subtract(subAmount);
+				if (updated.signum() < 0) {
+					updated = BigInteger.ZERO;
+				}
+				provider.setElementalEmc(element, updated);
+				changed = true;
+			}
+		}
+		if (changed) {
+			provider.syncEmc((ServerPlayer) player);
+			PlayerHelper.updateScore((ServerPlayer) player, PlayerHelper.SCOREBOARD_EMC, provider.getEmc());
 		}
 	}
 

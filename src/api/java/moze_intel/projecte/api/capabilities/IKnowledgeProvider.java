@@ -4,9 +4,12 @@ import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.IntList;
 import java.math.BigInteger;
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.IntFunction;
 import moze_intel.projecte.api.ItemInfo;
+import moze_intel.projecte.api.emc.PEElement;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.server.level.ServerPlayer;
@@ -108,7 +111,7 @@ public interface IKnowledgeProvider {
 	IItemHandler getInputAndLocks();
 
 	/**
-	 * @return The emc in this player's transmutation tablet network
+	 * @return The total emc across all elements in this player's transmutation tablet network
 	 */
 	BigInteger getEmc();
 
@@ -116,6 +119,46 @@ public interface IKnowledgeProvider {
 	 * @param emc The emc to set in this player's transmutation tablet network
 	 */
 	void setEmc(BigInteger emc);
+
+	/**
+	 * @param element The element to query
+	 * @return The stored EMC for the given {@link PEElement} in this player's transmutation network
+	 */
+	default BigInteger getElementalEmc(@NotNull PEElement element) {
+		return BigInteger.ZERO;
+	}
+
+	/**
+	 * @param element The element to update
+	 * @param emc     The non-negative EMC amount to set for the given {@link PEElement}
+	 */
+	default void setElementalEmc(@NotNull PEElement element, @NotNull BigInteger emc) {
+	}
+
+	/**
+	 * @return An unmodifiable map of all stored elemental EMC balances
+	 */
+	@NotNull
+	default Map<PEElement, BigInteger> getElementalEmcMap() {
+		EnumMap<PEElement, BigInteger> map = new EnumMap<>(PEElement.class);
+		for (PEElement element : PEElement.VALUES) {
+			BigInteger val = getElementalEmc(element);
+			if (val.signum() > 0) {
+				map.put(element, val);
+			}
+		}
+		return map;
+	}
+
+	/**
+	 * Replaces all stored elemental EMC balances with the values in {@code elementalEmc}.
+	 */
+	default void setElementalEmcMap(@NotNull Map<PEElement, BigInteger> elementalEmc) {
+		for (PEElement element : PEElement.VALUES) {
+			BigInteger val = elementalEmc.getOrDefault(element, BigInteger.ZERO);
+			setElementalEmc(element, val == null || val.signum() < 0 ? BigInteger.ZERO : val);
+		}
+	}
 
 	/**
 	 * Syncs this provider to the given player.

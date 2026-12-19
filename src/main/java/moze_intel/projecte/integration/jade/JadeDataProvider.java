@@ -1,5 +1,6 @@
 package moze_intel.projecte.integration.jade;
 
+import moze_intel.projecte.api.emc.ElementalValue;
 import moze_intel.projecte.api.proxy.IEMCProxy;
 import moze_intel.projecte.config.ProjectEConfig;
 import moze_intel.projecte.utils.EMCHelper;
@@ -16,9 +17,9 @@ public class JadeDataProvider implements IBlockComponentProvider {
 	@Override
 	public void appendTooltip(ITooltip tooltip, BlockAccessor accessor, IPluginConfig config) {
 		if (ProjectEConfig.server.misc.lookingAtDisplay.get()) {
-			long value = IEMCProxy.INSTANCE.getValue(accessor.getBlock());
-			if (value > 0) {
-				tooltip.add(EMCHelper.getEmcTextComponent(value, 1));
+			ElementalValue elementalValue = IEMCProxy.INSTANCE.getElementalValue(accessor.getBlock());
+			if (elementalValue.hasValue()) {
+				tooltip.add(EMCHelper.getElementalTextComponent(elementalValue, 1));
 			}
 		}
 	}
