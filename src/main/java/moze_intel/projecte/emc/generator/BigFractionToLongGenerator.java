@@ -23,7 +23,10 @@ public class BigFractionToLongGenerator<T> implements IValueGenerator<T, Long> {
 
 	@Override
 	public Object2LongMap<T> generateValues() {
-		Map<T, BigFraction> innerResult = inner.generateValues();
+		return convertValues(inner.generateValues());
+	}
+
+	public static <T> Object2LongMap<T> convertValues(Map<T, BigFraction> innerResult) {
 		Object2LongMap<T> myResult = new Object2LongOpenHashMap<>();
 		for (Map.Entry<T, BigFraction> entry : innerResult.entrySet()) {
 			T key = entry.getKey();

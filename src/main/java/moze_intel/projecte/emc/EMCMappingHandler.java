@@ -6,15 +6,19 @@ import it.unimi.dsi.fastutil.objects.Object2LongMaps;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import moze_intel.projecte.PECore;
 import moze_intel.projecte.api.ItemInfo;
 import moze_intel.projecte.api.capabilities.IKnowledgeProvider;
 import moze_intel.projecte.api.capabilities.PECapabilities;
+import moze_intel.projecte.api.emc.ElementalValue;
 import moze_intel.projecte.api.event.EMCRemapEvent;
 import moze_intel.projecte.api.mapper.IEMCMapper;
 import moze_intel.projecte.api.mapper.arithmetic.IValueArithmetic;
@@ -52,6 +56,8 @@ public final class EMCMappingHandler {
 	private static final List<IEMCMapper<NormalizedSimpleStack, Long>> mappers = new ArrayList<>();
 	@Nullable
 	private static Object2LongMap<ItemInfo> emc;
+	@Nullable
+	private static Map<ItemInfo, ElementalValue> elementalEmc;
 	private static int loadIndex = -1;
 
 	public static void loadMappers() {
@@ -71,7 +77,6 @@ public final class EMCMappingHandler {
 		//Start by clearing the cached map so if values are removed say by setting EMC to zero then we respect the change
 		clearEmcMap();
 		SimpleGraphMapper<NormalizedSimpleStack, BigFraction, IValueArithmetic<BigFraction>> mapper = new SimpleGraphMapper<>(new HiddenBigFractionArithmetic());
-		BigFractionToLongGenerator<NormalizedSimpleStack> valueGenerator = new BigFractionToLongGenerator<>(mapper);
 		IExtendedMappingCollector<NormalizedSimpleStack, Long, IValueArithmetic<BigFraction>> mappingCollector = new LongToBigFractionCollector<>(mapper);
 
 		if (MappingConfig.dumpToFile()) {
@@ -106,10 +111,14 @@ public final class EMCMappingHandler {
 			mappingCollector.finishCollection(registryAccess);
 
 			PECore.debugLog("Starting to generate Values:");
-			Object2LongMap<NormalizedSimpleStack> graphMapperValues = valueGenerator.generateValues();
+			Map<NormalizedSimpleStack, BigFraction> rawGraphValues = mapper.generateValues();
+			Object2LongMap<NormalizedSimpleStack> graphMapperValues = BigFractionToLongGenerator.convertValues(rawGraphValues);
+			Map<NormalizedSimpleStack, ElementalValue> graphElementalValues = ElementalGraphMapper.generateElementalValues(
+					mapper, rawGraphValues, ElementalDefaults::getBaseElementalFraction
+			);
 			PECore.debugLog("Generated Values...");
 
-			updateEmcValues(filterEMCMap(graphMapperValues));
+			updateEmcValues(filterEMCMap(graphMapperValues), filterElementalMap(graphElementalValues));
 			PECore.debugLog("Filtered Values...");
 
 			if (usePregenerated && emc != null) {//Note: It should never be null here as we just set it
@@ -164,6 +173,19 @@ public final class EMCMappingHandler {
 		return resultMap;
 	}
 
+	private static Map<ItemInfo, ElementalValue> filterElementalMap(Map<NormalizedSimpleStack, ElementalValue> map) {
+		Map<ItemInfo, ElementalValue> resultMap = new HashMap<>(map.size());
+		for (Map.Entry<NormalizedSimpleStack, ElementalValue> entry : map.entrySet()) {
+			if (entry.getKey() instanceof NSSItem nssItem && !entry.getValue().isEmpty()) {
+				ItemInfo info = ItemInfo.fromNSS(nssItem);
+				if (info != null) {
+					resultMap.put(info, entry.getValue());
+				}
+			}
+		}
+		return resultMap;
+	}
+
 	public static int getEmcMapSize() {
 		return emc == null ? 0 : emc.size();
 	}
@@ -180,8 +202,24 @@ public final class EMCMappingHandler {
 		return emc == null ? 0 : emc.getLong(info);
 	}
 
+	/**
+	 * Gets the stored multi-elemental EMC breakdown for the given {@link ItemInfo}, or {@link ElementalValue#ZERO} if unmapped.
+	 */
+	@NotNull
+	public static ElementalValue getStoredElementalValue(@NotNull ItemInfo info) {
+		if (elementalEmc != null) {
+			ElementalValue val = elementalEmc.get(info);
+			if (val != null) {
+				return val;
+			}
+		}
+		long scalar = getStoredEmcValue(info);
+		return scalar > 0L ? ElementalDefaults.getFallbackElementalValue(info, scalar) : ElementalValue.ZERO;
+	}
+
 	public static void clearEmcMap() {
 		emc = null;
+		elementalEmc = null;
 		DataComponentManager.updateCachedValues(null);
 	}
 
@@ -197,12 +235,29 @@ public final class EMCMappingHandler {
 
 	@ApiStatus.Internal
 	public static int updateEmcValues(Object2LongMap<ItemInfo> data) {
+		Map<ItemInfo, ElementalValue> derived = new HashMap<>(data.size());
+		for (Iterator<Object2LongMap.Entry<ItemInfo>> iterator = Object2LongMaps.fastIterator(data); iterator.hasNext(); ) {
+			Object2LongMap.Entry<ItemInfo> entry = iterator.next();
+			long val = entry.getLongValue();
+			if (val > 0L) {
+				derived.put(entry.getKey(), ElementalDefaults.getFallbackElementalValue(entry.getKey(), val));
+			}
+		}
+		return updateEmcValues(data, derived);
+	}
+
+	@ApiStatus.Internal
+	public static int updateEmcValues(Object2LongMap<ItemInfo> data, Map<ItemInfo, ElementalValue> elementalData) {
 		emc = data;
+		elementalEmc = elementalData;
 		DataComponentManager.updateCachedValues(emc::getLong);
 		return emc.size();
 	}
 
 	public static SyncEmcPKT createPacketData() {
-		return new SyncEmcPKT(emc == null ? Object2LongMaps.emptyMap() : Object2LongMaps.unmodifiable(emc));
+		return new SyncEmcPKT(
+				emc == null ? Object2LongMaps.emptyMap() : Object2LongMaps.unmodifiable(emc),
+				elementalEmc == null ? Collections.emptyMap() : Collections.unmodifiableMap(elementalEmc)
+		);
 	}
 }

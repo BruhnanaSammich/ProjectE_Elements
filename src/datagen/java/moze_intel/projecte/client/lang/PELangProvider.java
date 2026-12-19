@@ -222,7 +222,14 @@ public class PELangProvider extends BaseLanguageProvider {
 		add(PELang.EMC_STACK_TOOLTIP, "Stack EMC: %1$s");
 		add(PELang.EMC_TOOLTIP_WITH_SELL, "EMC: %1$s (%2$s)");
 		add(PELang.EMC_STACK_TOOLTIP_WITH_SELL, "Stack EMC: %1$s (%2$s)");
+		add(PELang.EMC_ELEMENTS_TOOLTIP, "Elements: %1$s");
+		add(PELang.EMC_STACK_ELEMENTS_TOOLTIP, "Stack Elements: %1$s");
 		add(PELang.EMC_TOO_MUCH, "WAY TOO MUCH");
+		add(PELang.ELEMENT_LIFE, "Life");
+		add(PELang.ELEMENT_DEATH, "Death");
+		add(PELang.ELEMENT_EARTH, "Earth");
+		add(PELang.ELEMENT_FIRE, "Fire");
+		add(PELang.ELEMENT_MAGIC, "Magic");
 		//Postfix names for large EMC values. Names gotten from: https://en.wikipedia.org/wiki/Names_of_large_numbers
 		addPostfix(0, "Trillion");
 		addPostfix(1, "Quadrillion");

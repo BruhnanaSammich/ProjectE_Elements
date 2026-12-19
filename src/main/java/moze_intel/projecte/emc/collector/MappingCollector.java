@@ -40,11 +40,11 @@ public abstract class MappingCollector<T, V extends Comparable<V>, A extends IVa
 		debugFormat(s);
 	}
 
-	protected final Map<@NotNull T, @NotNull Conversion> overwriteConversion = new HashMap<>();
-	protected final Map<@NotNull T, @NotNull Set<Conversion>> conversionsFor = new HashMap<>();
-	protected final Map<@NotNull T, @NotNull Set<Conversion>> usedIn = new HashMap<>();
-	protected final Map<@NotNull T, @NotNull V> fixValueBeforeInherit = new HashMap<>();
-	protected final Map<@NotNull T, @NotNull V> fixValueAfterInherit = new HashMap<>();
+	public final Map<@NotNull T, @NotNull Conversion> overwriteConversion = new HashMap<>();
+	public final Map<@NotNull T, @NotNull Set<Conversion>> conversionsFor = new HashMap<>();
+	public final Map<@NotNull T, @NotNull Set<Conversion>> usedIn = new HashMap<>();
+	public final Map<@NotNull T, @NotNull V> fixValueBeforeInherit = new HashMap<>();
+	public final Map<@NotNull T, @NotNull V> fixValueAfterInherit = new HashMap<>();
 
 	private Set<Conversion> getConversionsFor(@NotNull T something) {
 		return conversionsFor.computeIfAbsent(something, CREATE_CONVERSIONS);
@@ -128,7 +128,7 @@ public abstract class MappingCollector<T, V extends Comparable<V>, A extends IVa
 		overwriteConversion.put(something, conversion);
 	}
 
-	protected class Conversion {
+	public class Conversion {
 
 		public final T output;
 

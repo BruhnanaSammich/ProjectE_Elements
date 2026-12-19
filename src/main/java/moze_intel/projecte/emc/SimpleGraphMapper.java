@@ -222,7 +222,7 @@ public class SimpleGraphMapper<T, V extends Comparable<V>, A extends IValueArith
 	 *
 	 * @return The combined ingredient value, ZERO or arithmetic.getFree()
 	 */
-	private V valueForConversion(Map<T, V> values, Conversion conversion) {
+	V valueForConversion(Map<T, V> values, Conversion conversion) {
 		try {
 			return valueForConversionUnsafe(values, conversion);
 		} catch (ArithmeticException e) {

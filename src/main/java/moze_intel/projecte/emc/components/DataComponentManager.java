@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.function.ToLongFunction;
 import moze_intel.projecte.api.ItemInfo;
 import moze_intel.projecte.api.components.IDataComponentProcessor;
+import moze_intel.projecte.api.emc.ElementalValue;
 import moze_intel.projecte.config.MappingConfig;
 import moze_intel.projecte.emc.EMCMappingHandler;
 import moze_intel.projecte.gameObjs.PETags;
@@ -86,5 +87,32 @@ public class DataComponentManager {
 			}
 		}
 		return emcValue;
+	}
+
+	@NotNull
+	public static ElementalValue getElementalValue(@NotNull ItemInfo info) {
+		ElementalValue elementalValue = EMCMappingHandler.getStoredElementalValue(info);
+		if (!info.hasModifiedComponents()) {
+			return elementalValue;
+		} else if (elementalValue.isEmpty()) {
+			elementalValue = EMCMappingHandler.getStoredElementalValue(info.itemOnly());
+			if (elementalValue.isEmpty()) {
+				return ElementalValue.ZERO;
+			}
+		}
+
+		for (IDataComponentProcessor processor : processors) {
+			if (MappingConfig.isEnabled(processor)) {
+				try {
+					elementalValue = processor.recalculateElementalEMC(info, elementalValue);
+				} catch (ArithmeticException e) {
+					return ElementalValue.ZERO;
+				}
+				if (elementalValue.isEmpty()) {
+					return ElementalValue.ZERO;
+				}
+			}
+		}
+		return elementalValue;
 	}
 }

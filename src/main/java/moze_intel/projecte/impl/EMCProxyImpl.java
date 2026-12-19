@@ -2,6 +2,7 @@ package moze_intel.projecte.impl;
 
 import java.util.Objects;
 import moze_intel.projecte.api.ItemInfo;
+import moze_intel.projecte.api.emc.ElementalValue;
 import moze_intel.projecte.api.proxy.IEMCProxy;
 import moze_intel.projecte.emc.components.DataComponentManager;
 import moze_intel.projecte.utils.EMCHelper;
@@ -20,5 +21,17 @@ public class EMCProxyImpl implements IEMCProxy {
 	@Range(from = 0, to = Long.MAX_VALUE)
 	public long getSellValue(@NotNull ItemInfo info) {
 		return EMCHelper.getEmcSellValue(getValue(info));
+	}
+
+	@NotNull
+	@Override
+	public ElementalValue getElementalValue(@NotNull ItemInfo info) {
+		return DataComponentManager.getElementalValue(Objects.requireNonNull(info));
+	}
+
+	@NotNull
+	@Override
+	public ElementalValue getElementalSellValue(@NotNull ItemInfo info) {
+		return EMCHelper.getElementalSellValue(getElementalValue(info));
 	}
 }

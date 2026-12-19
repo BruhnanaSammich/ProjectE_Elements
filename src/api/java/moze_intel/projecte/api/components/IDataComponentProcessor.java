@@ -3,6 +3,7 @@ package moze_intel.projecte.api.components;
 import java.util.function.ToLongFunction;
 import moze_intel.projecte.api.ItemInfo;
 import moze_intel.projecte.api.config.IConfigurableElement;
+import moze_intel.projecte.api.emc.ElementalValue;
 import net.minecraft.core.component.DataComponentPatch;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -57,6 +58,19 @@ public interface IDataComponentProcessor extends IConfigurableElement {
 	 */
 	@Range(from = 0, to = Long.MAX_VALUE)
 	long recalculateEMC(@NotNull ItemInfo info, @Range(from = 1, to = Long.MAX_VALUE) long currentEMC) throws ArithmeticException;
+
+	/**
+	 * Calculates any changes to multi-elemental EMC this {@link IDataComponentProcessor} has to make based on the given {@link ItemInfo}.
+	 */
+	@NotNull
+	default ElementalValue recalculateElementalEMC(@NotNull ItemInfo info, @NotNull ElementalValue currentValue) throws ArithmeticException {
+		long currentTotal = currentValue.getTotal();
+		if (currentTotal <= 0L) {
+			return ElementalValue.ZERO;
+		}
+		long newTotal = recalculateEMC(info, currentTotal);
+		return currentValue.scaleToTotal(newTotal);
+	}
 
 	/**
 	 * Collects the minimum set of data components that are needed to recreate/get an EMC value from this {@link IDataComponentProcessor} for an {@link ItemInfo}. This is

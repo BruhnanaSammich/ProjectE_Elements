@@ -6,6 +6,7 @@ import moze_intel.projecte.api.capabilities.IKnowledgeProvider;
 import moze_intel.projecte.api.capabilities.PECapabilities;
 import moze_intel.projecte.api.capabilities.item.IItemEmcHolder;
 import moze_intel.projecte.api.capabilities.item.IPedestalItem;
+import moze_intel.projecte.api.emc.ElementalValue;
 import moze_intel.projecte.api.proxy.IEMCProxy;
 import moze_intel.projecte.config.ProjectEConfig;
 import moze_intel.projecte.gameObjs.registries.PEDataComponentTypes;
@@ -55,6 +56,8 @@ public class ToolTipEvent {
 				if (current.getCount() > 1) {
 					tooltip.add(EMCHelper.getEmcTextComponent(value, current.getCount()));
 				}
+				ElementalValue elementalValue = IEMCProxy.INSTANCE.getElementalValue(current);
+				EMCHelper.addElementalToolTip(tooltip, elementalValue, current.getCount());
 				Player player = event.getEntity();
 				if (player != null && (!ProjectEConfig.client.shiftLearnedToolTips.get() || Screen.hasShiftDown())) {
 					IKnowledgeProvider knowledgeProvider = player.getCapability(PECapabilities.KNOWLEDGE_CAPABILITY);

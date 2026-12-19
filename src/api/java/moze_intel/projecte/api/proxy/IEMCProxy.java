@@ -5,6 +5,8 @@ import java.util.ServiceLoader;
 import java.util.function.ToLongFunction;
 import moze_intel.projecte.api.ItemInfo;
 import moze_intel.projecte.api.components.IComponentProcessorHelper;
+import moze_intel.projecte.api.emc.ElementalValue;
+import moze_intel.projecte.api.emc.PEElement;
 import net.minecraft.core.Holder;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -186,6 +188,74 @@ public interface IEMCProxy extends ToLongFunction<ItemInfo> {
 	 */
 	@Range(from = 0, to = Long.MAX_VALUE)
 	long getSellValue(@NotNull ItemInfo info);
+
+	/**
+	 * Queries the multi-elemental EMC breakdown for the provided item.
+	 */
+	@NotNull
+	default ElementalValue getElementalValue(@NotNull ItemLike itemLike) {
+		Item item = Objects.requireNonNull(itemLike).asItem();
+		return item == Items.AIR ? ElementalValue.ZERO : getElementalValue(ItemInfo.fromItem(item));
+	}
+
+	/**
+	 * Queries the multi-elemental EMC breakdown for the provided item holder.
+	 */
+	@NotNull
+	default ElementalValue getElementalValue(@NotNull Holder<Item> holder) {
+		Objects.requireNonNull(holder);
+		return !holder.isBound() || holder.value() == Items.AIR ? ElementalValue.ZERO : getElementalValue(ItemInfo.fromItem(holder));
+	}
+
+	/**
+	 * Queries the multi-elemental EMC breakdown for the provided stack (single item, including component adjustments).
+	 */
+	@NotNull
+	default ElementalValue getElementalValue(@NotNull ItemStack stack) {
+		return Objects.requireNonNull(stack).isEmpty() ? ElementalValue.ZERO : getElementalValue(ItemInfo.fromStack(stack));
+	}
+
+	/**
+	 * Queries the multi-elemental EMC breakdown for the provided {@link ItemInfo}.
+	 */
+	@NotNull
+	default ElementalValue getElementalValue(@NotNull ItemInfo info) {
+		long val = getValue(info);
+		return val > 0L ? ElementalValue.of(PEElement.EARTH, val) : ElementalValue.ZERO;
+	}
+
+	/**
+	 * Queries the value of a specific {@link PEElement} for the provided stack.
+	 */
+	@Range(from = 0, to = Long.MAX_VALUE)
+	default long getElementalValue(@NotNull ItemStack stack, @NotNull PEElement element) {
+		return getElementalValue(stack).getValue(Objects.requireNonNull(element));
+	}
+
+	/**
+	 * Queries the value of a specific {@link PEElement} for the provided {@link ItemInfo}.
+	 */
+	@Range(from = 0, to = Long.MAX_VALUE)
+	default long getElementalValue(@NotNull ItemInfo info, @NotNull PEElement element) {
+		return getElementalValue(info).getValue(Objects.requireNonNull(element));
+	}
+
+	/**
+	 * Queries the multi-elemental EMC sell-value for the provided stack.
+	 */
+	@NotNull
+	default ElementalValue getElementalSellValue(@NotNull ItemStack stack) {
+		return Objects.requireNonNull(stack).isEmpty() ? ElementalValue.ZERO : getElementalSellValue(ItemInfo.fromStack(stack));
+	}
+
+	/**
+	 * Queries the multi-elemental EMC sell-value for the provided {@link ItemInfo}.
+	 */
+	@NotNull
+	default ElementalValue getElementalSellValue(@NotNull ItemInfo info) {
+		ElementalValue base = getElementalValue(info);
+		return base.isEmpty() ? ElementalValue.ZERO : base.scaleToTotal(getSellValue(info));
+	}
 
 	/**
 	 * Gets an {@link ItemInfo} with the {@link net.minecraft.core.component.DataComponentPatch} reduced to what will be saved to knowledge/used for condensing.

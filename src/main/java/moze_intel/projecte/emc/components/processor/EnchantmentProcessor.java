@@ -4,6 +4,8 @@ import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import java.util.function.LongSupplier;
 import moze_intel.projecte.api.ItemInfo;
 import moze_intel.projecte.api.components.DataComponentProcessor;
+import moze_intel.projecte.api.emc.ElementalValue;
+import moze_intel.projecte.api.emc.PEElement;
 import moze_intel.projecte.config.PEConfigTranslations;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponentType;
@@ -70,6 +72,21 @@ public class EnchantmentProcessor extends PersistentComponentProcessor<ItemEncha
 			}
 		}
 		return currentEMC;
+	}
+
+	@NotNull
+	@Override
+	public ElementalValue recalculateElementalEMC(@NotNull ItemInfo info, @NotNull ElementalValue currentValue) throws ArithmeticException {
+		long currentTotal = currentValue.getTotal();
+		if (currentTotal <= 0L) {
+			return ElementalValue.ZERO;
+		}
+		long newTotal = recalculateEMC(info, currentTotal);
+		long bonus = newTotal - currentTotal;
+		if (bonus > 0L) {
+			return currentValue.add(PEElement.MAGIC, bonus);
+		}
+		return currentValue.scaleToTotal(newTotal);
 	}
 
 	@Override

@@ -9,9 +9,12 @@ import it.unimi.dsi.fastutil.objects.Object2IntMaps;
 import java.math.BigInteger;
 import java.text.NumberFormat;
 import java.util.Iterator;
+import java.util.List;
 import moze_intel.projecte.api.capabilities.PECapabilities;
 import moze_intel.projecte.api.capabilities.block_entity.IEmcStorage.EmcAction;
 import moze_intel.projecte.api.capabilities.item.IItemEmcHolder;
+import moze_intel.projecte.api.emc.ElementalValue;
+import moze_intel.projecte.api.emc.PEElement;
 import moze_intel.projecte.api.proxy.IEMCProxy;
 import moze_intel.projecte.config.ProjectEConfig;
 import moze_intel.projecte.emc.FuelMapper;
@@ -22,6 +25,7 @@ import moze_intel.projecte.utils.text.PELang;
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -164,6 +168,47 @@ public final class EMCHelper {
 			}
 		}
 		return emc;
+	}
+
+	@NotNull
+	public static ElementalValue getElementalSellValue(@NotNull ElementalValue originalValue) {
+		if (originalValue.isEmpty()) {
+			return ElementalValue.ZERO;
+		}
+		long sellTotal = getEmcSellValue(originalValue.getTotal());
+		return originalValue.scaleToTotal(sellTotal);
+	}
+
+	@NotNull
+	public static Component getElementalTextComponent(@NotNull ElementalValue elementalValue, int stackSize) {
+		MutableComponent breakdown = Component.empty();
+		BigInteger stackMultiplier = BigInteger.valueOf(Math.max(1, stackSize));
+		boolean first = true;
+		for (PEElement element : PEElement.VALUES) {
+			long val = elementalValue.getValue(element);
+			if (val > 0L) {
+				if (!first) {
+					breakdown.append(Component.literal(" | ").withStyle(ChatFormatting.DARK_GRAY));
+				}
+				first = false;
+				String formattedVal = stackSize > 1
+						? formatEmc(BigInteger.valueOf(val).multiply(stackMultiplier))
+						: formatEmc(val);
+				breakdown.append(element.getDisplayName())
+						.append(Component.literal(": " + formattedVal).withStyle(ChatFormatting.WHITE));
+			}
+		}
+		ILangEntry prefix = stackSize > 1 ? PELang.EMC_STACK_ELEMENTS_TOOLTIP : PELang.EMC_ELEMENTS_TOOLTIP;
+		return prefix.translateColored(ChatFormatting.YELLOW, breakdown);
+	}
+
+	public static void addElementalToolTip(@NotNull List<Component> tooltip, @NotNull ElementalValue elementalValue, int stackSize) {
+		if (!elementalValue.isEmpty()) {
+			tooltip.add(getElementalTextComponent(elementalValue, 1));
+			if (stackSize > 1) {
+				tooltip.add(getElementalTextComponent(elementalValue, stackSize));
+			}
+		}
 	}
 
 	public static Component getEmcTextComponent(long emc, int stackSize) {

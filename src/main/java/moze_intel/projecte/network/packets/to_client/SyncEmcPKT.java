@@ -3,8 +3,12 @@ package moze_intel.projecte.network.packets.to_client;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.objects.Object2LongMap;
 import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 import moze_intel.projecte.PECore;
 import moze_intel.projecte.api.ItemInfo;
+import moze_intel.projecte.api.emc.ElementalValue;
 import moze_intel.projecte.emc.EMCMappingHandler;
 import moze_intel.projecte.network.packets.IPEPacket;
 import net.minecraft.core.RegistryAccess;
@@ -16,14 +20,26 @@ import net.neoforged.neoforge.network.connection.ConnectionType;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import org.jetbrains.annotations.NotNull;
 
-public record SyncEmcPKT(Object2LongMap<ItemInfo> data) implements IPEPacket {
+public record SyncEmcPKT(Object2LongMap<ItemInfo> data, Map<ItemInfo, ElementalValue> elementalData) implements IPEPacket {
+
+	public SyncEmcPKT(Object2LongMap<ItemInfo> data) {
+		this(data, Collections.emptyMap());
+	}
 
 	public static final CustomPacketPayload.Type<SyncEmcPKT> TYPE = new CustomPacketPayload.Type<>(PECore.rl("sync_emc"));
 	private static final StreamCodec<RegistryFriendlyByteBuf, Object2LongMap<ItemInfo>> MAP_STREAM_CODEC = ByteBufCodecs.map(Object2LongOpenHashMap::new,
 			ItemInfo.STREAM_CODEC,
 			ByteBufCodecs.VAR_LONG
 	);
-	public static final StreamCodec<RegistryFriendlyByteBuf, SyncEmcPKT> STREAM_CODEC = MAP_STREAM_CODEC.map(SyncEmcPKT::new, SyncEmcPKT::data);
+	private static final StreamCodec<RegistryFriendlyByteBuf, Map<ItemInfo, ElementalValue>> ELEMENTAL_MAP_STREAM_CODEC = ByteBufCodecs.map(HashMap::new,
+			ItemInfo.STREAM_CODEC,
+			ElementalValue.STREAM_CODEC
+	);
+	public static final StreamCodec<RegistryFriendlyByteBuf, SyncEmcPKT> STREAM_CODEC = StreamCodec.composite(
+			MAP_STREAM_CODEC, SyncEmcPKT::data,
+			ELEMENTAL_MAP_STREAM_CODEC, SyncEmcPKT::elementalData,
+			SyncEmcPKT::new
+	);
 
 	@NotNull
 	@Override
@@ -34,7 +50,11 @@ public record SyncEmcPKT(Object2LongMap<ItemInfo> data) implements IPEPacket {
 	@Override
 	public void handle(IPayloadContext context) {
 		PECore.debugLog("Receiving EMC data from server.");
-		EMCMappingHandler.updateEmcValues(data);
+		if (elementalData.isEmpty()) {
+			EMCMappingHandler.updateEmcValues(data);
+		} else {
+			EMCMappingHandler.updateEmcValues(data, elementalData);
+		}
 	}
 
 	public static SyncEmcPKT serializeEmcData(RegistryAccess registryAccess) {

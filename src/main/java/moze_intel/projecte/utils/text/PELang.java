@@ -70,7 +70,15 @@ public enum PELang implements ILangEntry {
 	EMC_STACK_TOOLTIP("emc", "tooltip.stack"),
 	EMC_TOOLTIP_WITH_SELL("emc", "tooltip.with_sell"),
 	EMC_STACK_TOOLTIP_WITH_SELL("emc", "tooltip.stack.with_sell"),
+	EMC_ELEMENTS_TOOLTIP("emc", "tooltip.elements"),
+	EMC_STACK_ELEMENTS_TOOLTIP("emc", "tooltip.stack.elements"),
 	EMC_TOO_MUCH("emc", "too_much"),
+	//Elements
+	ELEMENT_LIFE("element", "life"),
+	ELEMENT_DEATH("element", "death"),
+	ELEMENT_EARTH("element", "earth"),
+	ELEMENT_FIRE("element", "fire"),
+	ELEMENT_MAGIC("element", "magic"),
 	//JEI
 	JEI_COLLECTOR("jei", "collector"),
 	WORLD_TRANSMUTE("jei", "world_transmute"),
